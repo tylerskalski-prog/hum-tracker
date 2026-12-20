@@ -1,0 +1,5 @@
+{
+  "origin": {"lat": 0.0, "lon": 0.0},
+  "accuracy_m": 5,
+  "points": [{"t": 0, "x": 0, "y": 0}]
+}

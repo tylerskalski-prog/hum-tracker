@@ -1,0 +1,6 @@
+# Test audio and run outputs are generated locally, never committed
+*.wav
+tests/out/
+__pycache__/
+# Scene files hold local ground geometry anchored to GPS: they stay on the device, never committed
+*.scene.json

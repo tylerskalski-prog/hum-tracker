@@ -18,8 +18,18 @@ Walking toward a steady tone raises its pitch by your closing speed ÷ the speed
 3. Stand still 5 s to calibrate the tone's true pitch.
 4. Walk at a steady pace in straight lines, in at least two directions. Hold the phone steady, keep the mic uncovered, and don't talk.
 5. The magenta area is where the source most likely is. **Export CSV** saves the whole session.
+6. Optional: tap **3D** on the map for a 3D view, and import a private scene file (map picture, roads and houses) to see your walk over your street. Scene files stay on the phone and are never uploaded.
 
 ## Limits
 - GPS error (±5–10 m) and building reflections limit accuracy.
 - The source has to be running while you walk.
 - Phones pause the mic when the page is in the background, so keep it open with the screen on.
+
+## Documentation
+- [Documentation index](docs/README.md): what each document covers and who it's for
+- [Design paper](docs/design.md): the physics, measurement design, error budget and limitations
+- [Architecture](docs/architecture.md): modules, data flow, clocks, file formats and the debug contract
+- [User manual](docs/user-manual.md): how to measure, read the results and fix problems
+- [Developer manual](docs/developer-manual.md): running locally, testing, deployment and the release checklist
+- [Validation report](docs/validation.md): what has been tested and the results
+- [Test tools](tests/README.md): the synthetic WAV generator and the walk-replay harness

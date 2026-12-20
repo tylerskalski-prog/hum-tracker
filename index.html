@@ -68,6 +68,11 @@ ol,ul{padding-left:20px}li{margin:4px 0}
 .ab{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
 .ab div{background:var(--card);border-radius:8px;padding:6px 8px}.ab b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.ab span{font-size:12px;color:var(--mute)}
 label.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+[hidden]{display:none!important}
+#map3d{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+#labels3d{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;transform:translate(-50%,-120%);font-size:13px;line-height:1.2;white-space:nowrap;padding:2px 6px;border-radius:4px;background:rgba(10,22,28,.8);color:var(--ink)}
+.lb.fit{background:var(--acc);color:#fff;font-weight:600}.lb.dim{color:var(--mute)}.lb.amb{background:#c9971a;color:#10223a;font-weight:600}.lb.mk{background:#6b2fa0;color:#fff}
 #toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#22414d;padding:10px 14px;border-radius:10px;font-size:15px;display:none;z-index:9;max-width:90vw}
 </style>
 </head>
@@ -80,7 +85,8 @@ label.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 14p
 <section id="mapSec">
   <div id="mapWrap">
     <canvas id="map" aria-label="Live map of your walk and the estimated source"></canvas>
-    <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit to walk">⤢</button></div>
+    <canvas id="map3d" hidden aria-label="3D view of your walk and the estimated source"></canvas><div id="labels3d"></div>
+    <div class="zoom"><button id="z3d" aria-label="Switch between 2D and 3D">3D</button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit to walk">⤢</button></div>
     <div id="est">Press Start, stand still for 5 s, then walk steadily in straight lines.</div>
   </div>
 </section>
@@ -117,6 +123,12 @@ label.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 14p
   <div class="row"><button id="cal">Calibrate (stand still 5 s)</button><button id="reset">Clear map</button><button id="mapMode">Map: tones</button></div>
   <div class="row" style="margin-top:8px"><button id="csv">Export CSV</button><button id="json">Copy JSON</button></div>
   <p class="note" id="sess">Nothing recorded yet.</p>
+
+  <h2>Scene: your street under the map</h2>
+  <p class="note" id="scInfo">No scene loaded. A scene file adds a map picture, roads and houses under your walk. It stays on this phone.</p>
+  <div class="row"><label class="btn" for="scFile">Import scene file…</label><input type="file" id="scFile" accept=".json,application/json" hidden><button id="scAlign">Align: I'm here</button></div>
+  <div class="row" style="margin-top:8px"><button id="scReset">Reset alignment</button><button id="scRemove">Remove scene</button></div>
+  <p class="state" id="scAlignTxt"></p>
 
   <details>
     <summary>How to use it</summary>
@@ -296,11 +308,11 @@ function tick(){const wn=performance.now();if(S.lastTickWall&&wn-S.lastTickWall>
     if(t.ref==null&&S.stillSince!=null&&now-S.stillSince>=4&&t.hist.length>=6&&t.snr>=10){t.ref=median(t.hist.slice(-6).map(h=>h.f));t.retune(t.ref);toast(`Calibrated ${t.ref.toFixed(2)} Hz while you stood still`)}
     const sh=t.ref?100*(e.f-t.ref)/t.ref:null,vr=sh!=null?c*sh/100:null;t.shift=sh;t.vr=vr;
     row.tones.push({f:+e.f.toFixed(3),ref:t.ref?+t.ref.toFixed(3):'',shift:sh!=null?+sh.toFixed(4):'',vr:vr!=null?+vr.toFixed(3):'',level:+e.level.toFixed(1),snr:+t.snr.toFixed(1)});
-    if(sh!=null&&mo&&mo.v>=SET.min&&mo.acc<=SET.acc&&t.snr>=10)addObs(t,{t:+tc.toFixed(2),x:mo.x,y:mo.y,hx:mo.hx,hy:mo.hy,v:mo.v,tone:S.trackers.indexOf(t),shiftPct:sh,vr})}
+    if(sh!=null&&mo&&mo.v>=SET.min&&mo.acc<=SET.acc&&t.snr>=10)addObs(t,{t:+tc.toFixed(2),x:mo.x,y:mo.y,hx:mo.hx,hy:mo.hy,v:mo.v,tone:S.trackers.indexOf(t),shiftPct:sh,vr,level:e.level})}
   if(S.calib){S.calib.rows.push(S.trackers.map(t=>t.est?.f));if(now-S.calib.t0>=5){let ok=0;S.trackers.forEach((t,i)=>{const v=S.calib.rows.map(r=>r[i]).filter(x=>x!=null);if(v.length>=6){t.ref=median(v);t.retune(t.ref);ok++}});S.calib=null;$('cal').disabled=false;
     toast(ok?`Calibrated ${ok} of ${S.trackers.length} tone${S.trackers.length>1?'s':''}. Now walk steadily.`:"Couldn't calibrate: the tone was too faint or unsteady. Try again, standing still.",5000)}}
   S.log.push(row);if(S.log.length>20000)S.log.shift();
-  draw();drawSpec();ui()}
+  draw();drawSpec();ui();if(V3.on)update3D()}
 const median=a=>{const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
 const pavg=a=>10*Math.log10(a.reduce((q,v)=>q+10**(v/10),0)/Math.max(1,a.length));
 
@@ -312,13 +324,22 @@ const rgb=(c,a=1)=>`rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 // ---------- map ----------
 const map=$('map'),mx=map.getContext('2d');let off=document.createElement('canvas');
-function fitView(){const pts=S.fixes.map(f=>[f.x,f.y]),t=S.trackers[S.sel],b=t&&bestOf(t);if(b&&b.n)pts.push([b.x,b.y]);if(!pts.length)pts.push([0,0]);
+function fitView(){const pts=S.fixes.map(f=>[f.x,f.y]),t=S.trackers[S.sel],b=t&&bestOf(t);if(b&&b.n)pts.push([b.x,b.y]);
+  if(SC.scene&&frameO()){(SC.scene.marks||[]).forEach(m=>pts.push(s2a(m.xy)));(SC.scene.buildings||[]).filter(q=>q.label).forEach(q=>q.pts.forEach(p=>pts.push(s2a(p))))}if(!pts.length)pts.push([0,0]);
   let x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0])),y0=Math.min(...pts.map(p=>p[1])),y1=Math.max(...pts.map(p=>p[1]));
   const span=Math.max(50,x1-x0+24,y1-y0+24),w=map.clientWidth,h=map.clientHeight;S.view.cx=(x0+x1)/2;S.view.cy=(y0+y1)/2;S.view.scale=Math.min(w,h)/span}
 function draw(){const dpr=Math.min(devicePixelRatio||1,2),w=map.clientWidth,h=map.clientHeight;if(!w||!h)return;
   if(map.width!==Math.round(w*dpr)){map.width=Math.round(w*dpr);map.height=Math.round(h*dpr)}
   mx.setTransform(dpr,0,0,dpr,0,0);mx.clearRect(0,0,w,h);if(S.view.auto)fitView();
   const V=S.view,X=x=>w/2+(x-V.cx)*V.scale,Y=y=>h/2-(y-V.cy)*V.scale;
+  // scene underlay: map picture, house outlines, marks
+  if(SC.scene&&frameO()){const sc=SC.scene;
+    if(SC.img){const im=sc.image,tl=s2a(im.tl),tr=s2a(im.tr),bl=s2a(im.bl),A=[X(tl[0]),Y(tl[1])],B=[X(tr[0]),Y(tr[1])],C=[X(bl[0]),Y(bl[1])];
+      mx.save();mx.globalAlpha=0.62;mx.setTransform(dpr*(B[0]-A[0])/im.w,dpr*(B[1]-A[1])/im.w,dpr*(C[0]-A[0])/im.h,dpr*(C[1]-A[1])/im.h,dpr*A[0],dpr*A[1]);mx.drawImage(SC.img,0,0);mx.restore();mx.setTransform(dpr,0,0,dpr,0,0);
+      mx.fillStyle='rgba(13,28,36,.28)';mx.fillRect(0,0,w,h)}
+    mx.lineWidth=1.5;for(const q of sc.buildings||[]){const pp=q.pts.map(s2a);mx.strokeStyle=/your/i.test(q.label||'')?'rgba(232,241,244,.9)':'rgba(232,241,244,.35)';mx.beginPath();pp.forEach((p,i)=>i?mx.lineTo(X(p[0]),Y(p[1])):mx.moveTo(X(p[0]),Y(p[1])));mx.closePath();mx.stroke();
+      if(q.label){const cx=pp.reduce((a,p)=>a+p[0],0)/4,cy=pp.reduce((a,p)=>a+p[1],0)/4;mx.fillStyle='rgba(232,241,244,.85)';mx.font='12px system-ui';mx.textAlign='center';mx.fillText(q.label,X(cx),Y(cy))}}
+    for(const m of sc.marks||[]){const [x,y]=s2a(m.xy);mx.fillStyle='#b77cf0';mx.beginPath();mx.moveTo(X(x),Y(y)-7);mx.lineTo(X(x)+6,Y(y));mx.lineTo(X(x),Y(y)+7);mx.lineTo(X(x)-6,Y(y));mx.closePath();mx.fill();mx.font='12px system-ui';mx.textAlign='left';mx.fillText(m.label,X(x)+9,Y(y)+4)}}
   // 10 m grid
   mx.strokeStyle='rgba(163,183,193,.08)';mx.lineWidth=1;const step=V.scale>6?5:10;
   for(let gx=Math.floor((V.cx-w/2/V.scale)/step)*step;gx<V.cx+w/2/V.scale;gx+=step){mx.beginPath();mx.moveTo(X(gx),0);mx.lineTo(X(gx),h);mx.stroke()}
@@ -346,6 +367,7 @@ function draw(){const dpr=Math.min(devicePixelRatio||1,2),w=map.clientWidth,h=ma
   // north + scale
   mx.fillStyle='#a3b7c1';mx.font='13px system-ui';mx.textAlign='center';mx.fillText('N',w-82,24);mx.beginPath();mx.moveTo(w-82,30);mx.lineTo(w-87,44);mx.lineTo(w-77,44);mx.closePath();mx.fill();
   const sm=V.scale*20>140?10:20;mx.fillRect(14,h-96,sm*V.scale,3);mx.textAlign='left';mx.fillText(sm+' m',14,h-102)}
+map.addEventListener('click',e=>{if(!SC.picking)return;const r=map.getBoundingClientRect(),V=S.view,w=map.clientWidth,h=map.clientHeight;pickAt(V.cx+(e.clientX-r.left-w/2)/V.scale,V.cy-(e.clientY-r.top-h/2)/V.scale)});
 $('zin').onclick=()=>{S.view.auto=false;S.view.scale*=1.4;draw()};$('zout').onclick=()=>{S.view.auto=false;S.view.scale/=1.4;draw()};$('zfit').onclick=()=>{S.view.auto=true;draw()};
 new ResizeObserver(()=>{draw();drawSpec()}).observe($('mapWrap'));
 
@@ -403,9 +425,12 @@ function ui(){const p=S.pos,mo=motionAt(clock()-0.5);
   else $('est').innerHTML=!S.running?'Press Start, stand still for 5 s, then walk steadily in straight lines.':!t?'Track a tone to start mapping.':!t.ref?`<b>${t.f.toFixed(1)} Hz</b>: stand still to calibrate.`:
     b&&b.ok&&p?(()=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy),br=(Math.atan2(dx,dy)*180/Math.PI+360)%360;return`<b>${t.f.toFixed(1)} Hz</b> source ≈ <b>${d.toFixed(0)} m ${compassWord(br)}</b>, ±${b.unc.toFixed(0)} m · ${b.n} readings`})():
     `<b>${t.f.toFixed(1)} Hz</b>: ${b?b.n:0} readings${b&&b.n>=16&&b.spreadDeg<40?'. Now walk a different direction.':'. Keep walking steadily.'}`;
+  if(SC.picking)$('est').innerHTML='<b>Tap the spot where you are standing.</b> Zoom in first if that helps.';
   $('sess').textContent=S.log.length?`${(S.log.length/2/60).toFixed(1)} min recorded, ${S.obs.length} Doppler readings${S.pauses?`, ${S.pauses} pause${S.pauses>1?'s':''}`:''}.`:'Nothing recorded yet.';
   rumUI();
-  if(DEBUG)window.__hum={started:S.running,audioTime:clock(),sampleRate:S.fs,rum:S.rum,A:S.A,B:S.B,seg:S.seg,pauses:S.pauses,clip:CL.out&&{fs:CL.out.fs,n:CL.out.data.length,gainDb:CL.out.gainDb,label:CL.out.label},clipPeaks:CL.peaks,
+  if(DEBUG)window.__hum={get scene(){return{loaded:!!SC.scene,name:SC.scene?.name??null,aligned:SC.al.n,th:SC.al.th,dE:SC.al.dE,dN:SC.al.dN,picking:SC.picking}},get v3(){return{on:V3.on,ready:V3.ready,staticObjs:V3.gs?V3.gs.children.length:0,dynObjs:V3.gd?V3.gd.children.length:0}},
+    project:(x,y)=>{if(V3.on&&V3.cam){const r=$('map3d').getBoundingClientRect(),v=new THREE.Vector3(x,0,-y).project(V3.cam);return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]}const r=map.getBoundingClientRect(),V=S.view;return[r.left+map.clientWidth/2+(x-V.cx)*V.scale,r.top+map.clientHeight/2-(y-V.cy)*V.scale]},
+    sceneToApp:p=>SC.scene&&frameO()?s2a(p):null,started:S.running,audioTime:clock(),sampleRate:S.fs,rum:S.rum,A:S.A,B:S.B,seg:S.seg,pauses:S.pauses,clip:CL.out&&{fs:CL.out.fs,n:CL.out.data.length,gainDb:CL.out.gainDb,label:CL.out.label},clipPeaks:CL.peaks,
     tones:S.trackers.map(t=>({f0ref:t.ref,f:t.est?.f??null,shiftPct:t.shift??null,levelDb:t.est?.level??null,snrDb:t.snr??null})),
     obs:S.obs,best:Object.fromEntries(S.trackers.map((t,i)=>{const b=bestOf(t);return[i,b&&{x:b.x,y:b.y,n:b.n,spreadDeg:b.spreadDeg,unc:b.unc,ok:b.ok}]})),
     pos:S.pos&&{x:S.pos.x,y:S.pos.y,acc:S.pos.acc,speed:mo?.v??null,heading:mo?(Math.atan2(mo.hx,mo.hy)*180/Math.PI+360)%360:null},cands:S.cands.filter(c=>c.hits>=3).map(c=>+c.f.toFixed(2))}}
@@ -439,7 +464,7 @@ function rumUI(){const r=S.rum;if(!r)return;const h=S.rumHist.filter(q=>q.t>cloc
   $('mapMode').textContent=(S.mapRumble||!S.trackers.length)?'Map: rumble':'Map: tones'}
 const mark=k=>{if(!S.running){toast('Press Start first');return}S.mark={k,t0:clock(),v:[]};S[k]=null;toast(`Measuring ${k} for 10 s. Hold still.`,10500);rumUI()};
 $('mA').onclick=()=>mark('A');$('mB').onclick=()=>mark('B');
-$('mapMode').onclick=()=>{if(!S.trackers.length){toast('No tones tracked, so the map shows the rumble');return}S.mapRumble=!S.mapRumble;S.view.auto=true;draw();ui()};
+$('mapMode').onclick=()=>{if(!S.trackers.length){toast('No tones tracked, so the map shows the rumble');return}S.mapRumble=!S.mapRumble;S.view.auto=true;draw();ui();if(V3.on)update3D()};
 
 // ---------- Listen: extract and amplify ----------
 const CL={clip:null,fs:0,name:'',dec:null,fo:0,peaks:[],out:null,src:null,pac:null};
@@ -495,6 +520,107 @@ $('wav').onclick=()=>{if(!ensureOut())return;const d=CL.out.data,fs=Math.round(C
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));a.download=('hum-'+CL.out.label.replace(/[^a-z0-9]+/gi,'-')+'.wav').toLowerCase();document.body.appendChild(a);a.click();a.remove();toast('WAV saved')};
 fillWhat();
 
+// ---------- scene: private ground map (picture, roads, houses) anchored to GPS ----------
+const SC={scene:null,img:null,al:{th:0,dE:0,dN:0,n:0},pairs:[],picking:false};
+const MLAT=110540,mlonAt=lat=>111320*Math.cos(lat*Math.PI/180);
+function frameO(){return S.origin||SC.scene?.anchor||null}
+function anchorOff(){const o=frameO(),a=SC.scene.anchor;return[(a.lon-o.lon)*mlonAt(o.lat),(a.lat-o.lat)*MLAT]}
+function s2a(p){const al=SC.al,c=Math.cos(al.th),s=Math.sin(al.th),[ox,oy]=anchorOff();return[p[0]*c-p[1]*s+al.dE+ox,p[0]*s+p[1]*c+al.dN+oy]}
+function a2s(x,y){const [ox,oy]=anchorOff(),al=SC.al,E=x-ox-al.dE,N=y-oy-al.dN,c=Math.cos(al.th),s=Math.sin(al.th);return[E*c+N*s,-E*s+N*c]}
+function loadScene(obj,save){if(!obj||obj.type!=='hum-scene'||!obj.anchor||typeof obj.anchor.lat!=='number'){toast("That isn't a hum-tracker scene file");return false}
+  SC.scene=obj;SC.img=null;SC.pairs=[];if(obj.image&&obj.image.data){const im=new Image();im.onload=()=>{SC.img=im;V3.needStatic=true;draw();if(V3.on)update3D()};im.src=obj.image.data}
+  if(save){try{localStorage.setItem('humScene',JSON.stringify(obj))}catch(e){toast('Scene loaded, but this phone could not keep it for next time',5000)}}
+  let al=null;try{al=JSON.parse(localStorage.getItem('humAlign')||'null')}catch(e){}SC.al=al&&al.name===obj.name?al:{th:0,dE:0,dN:0,n:0,name:obj.name};
+  scInfo();V3.needStatic=true;V3.frame=true;S.view.auto=true;draw();if(V3.on)update3D();return true}
+function scInfo(){const sc=SC.scene;if(!sc){$('scInfo').textContent='No scene loaded. A scene file adds a map picture, roads and houses under your walk. It stays on this phone.';$('scAlignTxt').textContent='';return}
+  $('scInfo').textContent=`Scene: ${sc.name}. ${(sc.buildings||[]).length} buildings, ${(sc.marks||[]).length} marks. Stored only on this phone.`;
+  const al=SC.al;$('scAlignTxt').textContent=SC.picking?'Tap the spot where you are standing, on the map.':al.n?`Aligned to your GPS with ${al.n} point${al.n>1?'s':''}: turned ${(al.th*180/Math.PI).toFixed(0)}°, moved ${Math.hypot(al.dE,al.dN).toFixed(1)} m. Press Align again at another spot to refine it.`:"Placed from the file's coordinates. If it looks off, stand somewhere you can find on the map, press Align: I'm here, then tap that spot. Repeat at a second spot 25 m or more away to fix the rotation too."}
+function gpsNow(){const now=clock(),F=S.fixes.filter(f=>f.seg===S.seg&&now-f.t<=6&&f.acc<=15);if(F.length<2)return null;return[F.reduce((a,f)=>a+f.x,0)/F.length,F.reduce((a,f)=>a+f.y,0)/F.length,F.reduce((a,f)=>a+f.acc,0)/F.length]}
+function pickAt(x,y){SC.picking=false;setTimeout(ui,0);const g=gpsNow();if(!g){toast('No steady GPS right now. Stand still outdoors for a few seconds, then try again.',5000);scInfo();return}
+  const [ox,oy]=anchorOff();SC.pairs.push({sc:a2s(x,y),g:[g[0]-ox,g[1]-oy],acc:g[2]});
+  const P=SC.pairs,c0=SC.al;let th=c0.th;
+  if(P.length>=2){const a=P[P.length-2],b=P[P.length-1],ds=Math.hypot(b.sc[0]-a.sc[0],b.sc[1]-a.sc[1]);if(ds>=8)th=Math.atan2(b.g[1]-a.g[1],b.g[0]-a.g[0])-Math.atan2(b.sc[1]-a.sc[1],b.sc[0]-a.sc[0]);else toast('The two spots are close together, so only the position was adjusted. Use spots 25 m or more apart.',5000)}
+  const c=Math.cos(th),s=Math.sin(th),use=P.slice(-2);let dE=0,dN=0;use.forEach(q=>{dE+=q.g[0]-(q.sc[0]*c-q.sc[1]*s);dN+=q.g[1]-(q.sc[0]*s+q.sc[1]*c)});
+  SC.al={th,dE:dE/use.length,dN:dN/use.length,n:Math.min(2,P.length),name:SC.scene.name};try{localStorage.setItem('humAlign',JSON.stringify(SC.al))}catch(e){}
+  toast(P.length>=2?'Scene aligned with two points':'Position aligned. Do it again at a second spot to fix the rotation.',4500);V3.needStatic=true;scInfo();draw();if(V3.on)update3D()}
+$('scFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{loadScene(JSON.parse(await f.text()),true)&&toast('Scene loaded')}catch(err){toast("Couldn't read that scene file")}};
+$('scAlign').onclick=()=>{if(!SC.scene){toast('Import a scene file first');return}if(!S.running){toast('Press Start first so GPS is running');return}SC.picking=true;scInfo();ui();{const r=$('mapWrap').getBoundingClientRect(),hh=document.querySelector('header').getBoundingClientRect().bottom;if(r.top<hh||r.bottom>innerHeight)scrollBy({top:r.top-hh-8,behavior:'smooth'})}toast('Tap the spot where you are standing, on the map',6000)};
+$('scReset').onclick=()=>{if(!SC.scene)return;SC.al={th:0,dE:0,dN:0,n:0,name:SC.scene.name};SC.pairs=[];try{localStorage.removeItem('humAlign')}catch(e){}V3.needStatic=true;scInfo();draw();if(V3.on)update3D()};
+$('scRemove').onclick=()=>{SC.scene=null;SC.img=null;SC.pairs=[];SC.picking=false;SC.al={th:0,dE:0,dN:0,n:0};try{localStorage.removeItem('humScene');localStorage.removeItem('humAlign')}catch(e){}V3.needStatic=true;scInfo();draw();if(V3.on)update3D();toast('Scene removed from this phone')};
+
+// ---------- 3D view (Three.js, loaded only when first opened) ----------
+const V3={on:false,ready:false,loading:false,needStatic:true,frame:true,lastSurf:-9,lbs:[],dl:[]};
+const loadJS=src=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(Error(src));document.head.appendChild(sc)});
+async function toggle3D(){const zs=['zin','zout','zfit'];
+  if(V3.on){V3.on=false;$('map3d').hidden=true;$('labels3d').innerHTML='';map.hidden=false;$('z3d').textContent='3D';zs.forEach(z=>$(z).hidden=false);draw();return}
+  if(!V3.ready){if(V3.loading)return;V3.loading=true;toast('Loading 3D…');
+    try{if(!window.THREE)await loadJS('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js');if(!THREE.OrbitControls)await loadJS('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js');init3D();V3.ready=true}
+    catch(e){V3.loading=false;toast("Couldn't load the 3D engine. It needs an internet connection the first time.",5000);return}V3.loading=false}
+  V3.on=true;map.hidden=true;$('map3d').hidden=false;$('z3d').textContent='2D';zs.forEach(z=>$(z).hidden=true);V3.needStatic=true;V3.frame=true;size3D();update3D()}
+$('z3d').onclick=toggle3D;
+function init3D(){const T=THREE,c=$('map3d');V3.r=new T.WebGLRenderer({canvas:c,antialias:true,alpha:true});V3.r.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  V3.sc=new T.Scene();V3.sc.fog=new T.Fog(0x0d1c24,260,700);V3.cam=new T.PerspectiveCamera(45,1,0.5,2000);V3.ctl=new T.OrbitControls(V3.cam,c);V3.ctl.maxPolarAngle=Math.PI*0.48;V3.ctl.minDistance=8;V3.ctl.maxDistance=700;
+  V3.ctl.addEventListener('change',render3D);V3.ctl.addEventListener('start',()=>V3.userMoved=true);
+  V3.sc.add(new T.HemisphereLight(0xcfe6f0,0x0d1c24,0.75));const d=new T.DirectionalLight(0xffffff,0.45);d.position.set(-40,80,30);V3.sc.add(d);
+  V3.gs=new T.Group();V3.gd=new T.Group();V3.sc.add(V3.gs);V3.sc.add(V3.gd);
+  new ResizeObserver(()=>{if(V3.on){size3D();render3D()}}).observe($('mapWrap'));
+  let down=null;c.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+  c.addEventListener('pointerup',e=>{if(!down)return;const mv=Math.hypot(e.clientX-down[0],e.clientY-down[1]);down=null;if(mv>6||!SC.picking)return;
+    const r=c.getBoundingClientRect(),ray=new T.Raycaster();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},V3.cam);const q=new T.Vector3();if(ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),q))pickAt(q.x,-q.z)})}
+function size3D(){if(!V3.r)return;const w=$('mapWrap').clientWidth,h=$('mapWrap').clientHeight;V3.r.setSize(w,h,false);V3.cam.aspect=w/h;V3.cam.updateProjectionMatrix()}
+function clearG(g){while(g.children.length){const o=g.children.pop();o.traverse(q=>{if(q.geometry)q.geometry.dispose();if(q.material){if(q.material.map)q.material.map.dispose();q.material.dispose()}})}}
+const W3=(x,y,h=0)=>new THREE.Vector3(x,h,-y);
+function lab3(arr,text,p,cls=''){const el=document.createElement('div');el.className='lb '+cls;el.textContent=text;$('labels3d').appendChild(el);arr.push({el,p})}
+function ribbon3(pts,w,color,y,op=1){const T=THREE,pos=[],idx=[];pts.forEach((p,i)=>{const q=pts[Math.min(i+1,pts.length-1)],o=pts[Math.max(i-1,0)];let dx=q[0]-o[0],dy=q[1]-o[1];const L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;
+  pos.push(p[0]-dy*w/2,y,-(p[1]+dx*w/2),p[0]+dy*w/2,y,-(p[1]-dx*w/2));if(i)idx.push(2*i-2,2*i-1,2*i,2*i-1,2*i+1,2*i)});
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);return new T.Mesh(g,new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:op<1,opacity:op}))}
+function flat3(pts,color,y,op=1){const T=THREE,sh=new T.Shape(pts.map(p=>new T.Vector2(p[0],p[1]))),g=new T.ShapeGeometry(sh);g.rotateX(-Math.PI/2);g.translate(0,y,0);return new T.Mesh(g,new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:op<1,opacity:op}))}
+function buildStatic3D(){const T=THREE,g=V3.gs;clearG(g);V3.lbs.forEach(l=>l.el.remove());V3.lbs=[];
+  const gnd=new T.Mesh(new T.PlaneGeometry(1400,1400),new T.MeshLambertMaterial({color:0x15323d}));gnd.rotation.x=-Math.PI/2;gnd.position.y=-0.06;g.add(gnd);
+  const o=frameO();if(!SC.scene||!o){const gr=new T.GridHelper(400,40,0x2b4a57,0x1b3440);g.add(gr);return}
+  const sc=SC.scene;
+  if(SC.img){const im=sc.image,tl=s2a(im.tl),tr=s2a(im.tr),bl=s2a(im.bl),br=[tr[0]+bl[0]-tl[0],tr[1]+bl[1]-tl[1]],geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute([tl[0],0,-tl[1],tr[0],0,-tr[1],br[0],0,-br[1],bl[0],0,-bl[1]],3));geo.setAttribute('uv',new T.Float32BufferAttribute([0,1,1,1,1,0,0,0],2));geo.setIndex([0,3,1,1,3,2]);
+    const tex=new T.Texture(SC.img);tex.needsUpdate=true;tex.anisotropy=4;g.add(new T.Mesh(geo,new T.MeshBasicMaterial({map:tex,color:0x8f9ca2,side:T.DoubleSide})))}
+  else{(sc.areas||[]).forEach(a=>g.add(flat3(a.pts.map(s2a),0x1d4433,0.01)));(sc.water||[]).forEach(r=>g.add(ribbon3(r.pts.map(s2a),r.w||4,0x1f6a86,0.02)));(sc.roads||[]).forEach(r=>g.add(ribbon3(r.pts.map(s2a),r.w||6,0x3b5865,0.03)))}
+  (sc.pools||[]).forEach(q=>g.add(flat3(q.pts.map(s2a),0x3a9cc0,0.05,SC.img?0.6:1)));
+  for(const b of sc.buildings||[]){const pp=b.pts.map(s2a),h=b.h||5,mine=/your/i.test(b.label||''),geo=new T.ExtrudeGeometry(new T.Shape(pp.map(p=>new T.Vector2(p[0],p[1]))),{depth:h,bevelEnabled:false});geo.rotateX(-Math.PI/2);
+    g.add(new T.Mesh(geo,new T.MeshLambertMaterial({color:mine?0xc9d8de:0x587582,transparent:true,opacity:SC.img?0.72:1})));
+    if(b.label){const cx=pp.reduce((a,p)=>a+p[0],0)/pp.length,cy=pp.reduce((a,p)=>a+p[1],0)/pp.length;lab3(V3.lbs,b.label,W3(cx,cy,h+2.5),mine?'':'dim')}}
+  for(const m of sc.marks||[]){const [x,y]=s2a(m.xy);g.add(new T.Line(new T.BufferGeometry().setFromPoints([W3(x,y,0),W3(x,y,9)]),new T.LineBasicMaterial({color:0xb77cf0})));
+    const sp=new T.Mesh(new T.OctahedronGeometry(0.9),new T.MeshBasicMaterial({color:0xb77cf0}));sp.position.copy(W3(x,y,9));g.add(sp);lab3(V3.lbs,m.label,W3(x,y,10),'mk')}}
+function buildDyn3D(){const T=THREE,g=V3.gd;clearG(g);V3.dl.forEach(l=>l.el.remove());V3.dl=[];
+  const F=S.fixes;if(F.length>1)g.add(new T.Line(new T.BufferGeometry().setFromPoints(F.map(f=>W3(f.x,f.y,0.2))),new T.LineBasicMaterial({color:0xe8f1f4,transparent:true,opacity:0.45})));
+  const rum=S.mapRumble||!S.trackers.length;
+  if(!rum){const t=S.trackers[S.sel];if(t&&t.obs.length){const ok=t.obs.filter(o=>o.level!=null).map(o=>o.level).sort((a,b)=>a-b),L0=ok.length?ok[Math.floor(ok.length*0.05)]:-90,st=[],sc=[],ry=[],rc=[];
+      for(const o of t.obs){const c=shiftRGB(o.shiftPct).map(v=>v/255),ht=0.5+Math.min(12,Math.max(0,((o.level??L0)-L0)*0.45));st.push(o.x,0.1,-o.y,o.x,ht,-o.y);sc.push(...c,...c)}
+      for(const o of t.obs.slice(-260)){const c=shiftRGB(o.shiftPct).map(v=>v/255),th=Math.acos(Math.max(-1,Math.min(1,o.vr/o.v)));for(const sg of[1,-1]){const a=sg*th,dx=o.hx*Math.cos(a)-o.hy*Math.sin(a),dy=o.hx*Math.sin(a)+o.hy*Math.cos(a);ry.push(o.x,0.3,-o.y,o.x+dx*45,0.3,-(o.y+dy*45));rc.push(...c,c[0]*0.15,c[1]*0.15,c[2]*0.15)}}
+      const ls=(a,c,op)=>{const q=new T.BufferGeometry();q.setAttribute('position',new T.Float32BufferAttribute(a,3));q.setAttribute('color',new T.Float32BufferAttribute(c,3));return new T.LineSegments(q,new T.LineBasicMaterial({vertexColors:true,transparent:true,opacity:op,depthWrite:false}))};
+      g.add(ls(st,sc,0.9));g.add(ls(ry,rc,0.24));
+      const b=bestOf(t);if(b&&t.n>=4){const N=t.N,R=(N-1)/2,G=t.grid,step=2,pos=[],col=[],ix=[],acc=new T.Color(0xd6127e),base=new T.Color(0x1b3a46),nx=Math.floor((N-1)/step)+1,A=new Float32Array(nx*nx);
+        for(let j=0,jj=0;j<N;j+=step,jj++)for(let i=0,ii=0;i<N;i+=step,ii++){const a=Math.exp(-(G[j*N+i]-b.mv)/(2*b.K));A[jj*nx+ii]=a;pos.push(i-R,0.15+a*10,-(j-R));const k=base.clone().lerp(acc,Math.min(1,a*1.6));col.push(k.r,k.g,k.b)}
+        for(let j=0;j<nx-1;j++)for(let i=0;i<nx-1;i++){const q=[j*nx+i,j*nx+i+1,(j+1)*nx+i,(j+1)*nx+i+1];if(Math.max(A[q[0]],A[q[1]],A[q[2]],A[q[3]])<0.03)continue;ix.push(q[0],q[2],q[1],q[1],q[2],q[3])}
+        if(ix.length){const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.setIndex(ix);
+          g.add(new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0.62,side:T.DoubleSide,depthWrite:false})));g.add(new T.Mesh(geo,new T.MeshBasicMaterial({color:0xff5aa9,wireframe:true,transparent:true,opacity:0.16,depthWrite:false})))}
+        g.add(new T.Line(new T.BufferGeometry().setFromPoints([W3(b.x,b.y,0),W3(b.x,b.y,12)]),new T.LineBasicMaterial({color:0xffffff})));lab3(V3.dl,`${(t.ref||t.f).toFixed(1)} Hz: best fit${b.ok?'':' (needs more walking)'}`,W3(b.x,b.y,12.5),'fit')}}}
+  else if(S.rumPts.length){const P=S.rumPts,Ls=P.map(q=>q.L),lo=Math.min(...Ls),hi=Math.max(lo+6,...Ls),pos=[],col=[];let top=P[0];
+    for(const q of P){const a=(q.L-lo)/(hi-lo),c=[(90+165*a)/255,(67+142*a)/255,(16+86*a)/255];pos.push(q.x,0.1,-q.y,q.x,0.5+a*10,-q.y);col.push(...c,...c);if(q.L>top.L)top=q}
+    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(col,3));g.add(new T.LineSegments(geo,new T.LineBasicMaterial({vertexColors:true})));
+    lab3(V3.dl,`loudest ${top.L.toFixed(1)} dB`,W3(top.x,top.y,11),'amb')}
+  const p=S.pos;if(p){const you=new T.Mesh(new T.SphereGeometry(0.9,16,12),new T.MeshBasicMaterial({color:0xffffff}));you.position.copy(W3(p.x,p.y,1.2));g.add(you);
+    const ring=new T.Mesh(new T.RingGeometry(Math.max(1,p.acc)-0.15,Math.max(1,p.acc),48),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.3,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.copy(W3(p.x,p.y,0.25));g.add(ring);
+    const mo=motionAt(clock()-0.5);if(mo&&mo.v>0.2)g.add(new T.Line(new T.BufferGeometry().setFromPoints([W3(p.x,p.y,1.2),W3(p.x+mo.hx*6,p.y+mo.hy*6,1.2)]),new T.LineBasicMaterial({color:0xffffff})))}}
+function frame3D(){const pts=S.fixes.map(f=>[f.x,f.y]);if(SC.scene&&frameO()){(SC.scene.marks||[]).forEach(m=>pts.push(s2a(m.xy)));(SC.scene.buildings||[]).filter(q=>q.label).forEach(q=>q.pts.forEach(p=>pts.push(s2a(p))))}
+  if(!pts.length)pts.push([0,0]);const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,span=Math.max(40,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
+  const d=(span+16)*(V3.cam.aspect<1?2.3:1.5);V3.ctl.target.set(cx,0,-cy);V3.cam.position.set(cx+d*0.38,d*0.62,-cy+d*0.62);V3.ctl.update()}
+function update3D(){if(!V3.on||!V3.ready)return;if(V3.needStatic){buildStatic3D();V3.needStatic=false}buildDyn3D();if(V3.frame&&!V3.userMoved){frame3D()}V3.frame=false;render3D()}
+function render3D(){if(!V3.on||!V3.r)return;V3.r.render(V3.sc,V3.cam);const w=$('mapWrap').clientWidth,h=$('mapWrap').clientHeight,v=new THREE.Vector3();
+  const vis=[];for(const o of[...V3.dl,...V3.lbs]){v.copy(o.p).project(V3.cam);const ok=v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;o.el.style.display=ok?'':'none';if(ok){o.x=(v.x+1)/2*w;o.y=(1-v.y)/2*h;vis.push(o)}}
+  // keep labels apart: nearest (lowest on screen) first, others pushed upward
+  vis.sort((a,b)=>b.y-a.y);const P=[];for(const o of vis){const lw=o.el.offsetWidth,lh=o.el.offsetHeight;let top=o.y-1.2*lh;
+    for(let k=0;k<P.length;k++){const q=P[k];if(Math.abs(o.x-q.x)<(lw+q.w)/2+2&&top<q.top+q.h+2&&top+lh>q.top-2){top=q.top-lh-3;k=-1}}
+    P.push({x:o.x,top,w:lw,h:lh});o.el.style.left=o.x+'px';o.el.style.top=(top+1.2*lh)+'px'}}
+
 // ---------- export ----------
 function csv(){const n=S.trackers.length,head=['t_s','time','lat','lon','x_m','y_m','gps_acc_m','speed_ms','heading_deg','compass_deg','rumble_30_130_db',...TOB.map(c=>`b${c}_db`)];
   S.trackers.forEach((t,i)=>head.push(`t${i}_f_hz`,`t${i}_ref_hz`,`t${i}_shift_pct`,`t${i}_closing_ms`,`t${i}_level_db`,`t${i}_snr_db`));
@@ -506,6 +632,7 @@ $('json').onclick=async()=>{const j=JSON.stringify({settings:SET,origin:S.origin
 
 // ---------- boot ----------
 (Q.get('tones')||'').split(',').map(parseFloat).filter(f=>f>20&&f<2000).forEach(f=>S.trackers.push(new Tracker(f,f)));
+try{const sv=localStorage.getItem('humScene');if(sv)loadScene(JSON.parse(sv),false)}catch(e){}
 renderTones();ui();draw();drawSpec();
 }
 </script>
