@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hum tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1c24">
+<style>
+:root{color-scheme:dark;--bg:#0d1c24;--panel:#11252f;--card:#0a161c;--ink:#e8f1f4;--mute:#a3b7c1;--line:#25414d;--acc:#d6127e;--away:#338ced;--toward:#eb6263;--mid:#8a959a;--ok:#0aac23;--warn:#fbb315}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+h1{font-size:22px;line-height:1.1;margin:0;font-weight:800}
+h2{font-size:17px;margin:18px 0 8px;font-weight:700}
+p{margin:.4em 0}
+.note{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{font-size:13px;padding:3px 8px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.chip b{color:var(--ink);font-weight:600}
+.chip.ok{border-color:var(--ok)}.chip.bad{border-color:var(--warn)}
+main{display:grid;gap:0}
+@media(min-width:960px){main{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}#mapSec{position:sticky;top:96px;height:calc(100vh - 96px)}#mapWrap{height:100%!important}}
+#mapSec{padding:0}
+#mapWrap{position:relative;height:52vh;min-height:300px;background:radial-gradient(120% 90% at 50% 10%,#16323e,#0d1c24)}
+#map{display:block;width:100%;height:100%;touch-action:manipulation}
+#est{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(10,22,28,.86);border-radius:10px;padding:8px 12px;font-size:15px}
+#est b{color:#ff5aa9}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;padding:0;background:rgba(10,22,28,.86)}
+#panel{padding:4px max(14px,env(safe-area-inset-right)) 40px max(14px,env(safe-area-inset-left))}
+.tone{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.tone.sel{border-color:var(--acc)}
+.trow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.big{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}
+.grid4 div{background:var(--card);border-radius:8px;padding:6px 8px}
+.grid4 b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.grid4 span{font-size:12px;color:var(--mute)}
+@media(max-width:380px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tact{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tact button{min-height:40px;padding:6px 10px;font-size:14px}
+.state{font-size:14px;margin-top:6px}
+#spec{display:block;width:100%;height:150px;background:var(--card);border-radius:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row input[type=number]{width:110px;min-height:44px;font-size:16px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.qa button{min-height:40px;font-size:14px}
+details{border-top:1px solid var(--line);margin-top:14px;padding-top:8px}
+summary{cursor:pointer;font-weight:700;min-height:36px}
+label.set{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px;align-items:center;margin:8px 0;font-size:15px}
+label.set input{min-height:44px;font-size:16px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+label.chk{display:flex;gap:10px;align-items:center;min-height:40px}
+label.chk input{width:20px;height:20px;accent-color:var(--acc)}
+ol,ul{padding-left:20px}li{margin:4px 0}
+#toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#22414d;padding:10px 14px;border-radius:10px;font-size:15px;display:none;z-index:9;max-width:90vw}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Hum tracker</h1><button class="pri" id="start">Start</button></div>
+  <div class="chips" id="chips"><span class="chip">Mic <b>off</b></span><span class="chip">GPS <b>off</b></span></div>
+</header>
+<main>
+<section id="mapSec">
+  <div id="mapWrap">
+    <canvas id="map" aria-label="Live map of your walk and the estimated source"></canvas>
+    <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit to walk">⤢</button></div>
+    <div id="est">Press Start, stand still for 5 s, then walk steadily in straight lines.</div>
+  </div>
+</section>
+<section id="panel">
+  <h2>Tracked tones</h2>
+  <div id="tones"><p class="note">No tones yet. Tap a peak in the spectrum, or add one below.</p></div>
+  <div class="row qa" id="quick"></div>
+  <div class="row" style="margin-top:8px"><input type="number" id="addF" step="0.01" min="20" max="2000" placeholder="Hz" aria-label="Frequency to track"><button id="addBtn">Track this frequency</button></div>
+
+  <h2>Live spectrum</h2>
+  <canvas id="spec" aria-label="Live spectrum, tap a peak to track it"></canvas>
+  <p class="note" id="specNote">Peaks that stay put are listed and marked. Tap one to track it.</p>
+
+  <h2>Session</h2>
+  <div class="row"><button id="cal">Calibrate (stand still 5 s)</button><button id="reset">Clear map</button></div>
+  <div class="row" style="margin-top:8px"><button id="csv">Export CSV</button><button id="json">Copy JSON</button></div>
+  <p class="note" id="sess">Nothing recorded yet.</p>
+
+  <details>
+    <summary>How to use it</summary>
+    <ol>
+      <li>Open this page over https. Phones only allow the mic and GPS on secure pages.</li>
+      <li>Press Start and allow microphone, location and, on iPhone, motion.</li>
+      <li>Track the tone: tap its peak or use a quick-add button.</li>
+      <li>Stand still for 5 s to calibrate, either automatically at the start or with the Calibrate button. This sets the tone's true pitch.</li>
+      <li>Walk at a steady pace in straight lines, holding the phone steady with the mic uncovered and not talking. Walk in at least two different directions: one straight line can't tell left from right.</li>
+      <li>The magenta area is where the readings agree. Once it's tight, walk toward it, then stop and listen.</li>
+    </ol>
+    <p class="note">How it works: walking toward a steady tone raises its pitch by your closing speed ÷ the speed of sound (0.3% at 1 m/s). The app measures pitch to about 0.01 Hz, takes your speed and heading from GPS, and turns each reading into a pair of possible directions. Every cell of the map is scored against all readings.</p>
+  </details>
+  <details>
+    <summary>Settings</summary>
+    <label class="set">Air temperature, °C (sets the speed of sound)<input type="number" id="sTemp" step="1"></label>
+    <label class="set">Minimum walking speed to use, m/s<input type="number" id="sMin" step="0.05"></label>
+    <label class="set">Ignore GPS worse than, m<input type="number" id="sAcc" step="1"></label>
+    <label class="set">Reading error, m/s (σ)<input type="number" id="sSig" step="0.01"></label>
+    <label class="set">Map search radius, m<input type="number" id="sR" step="10"></label>
+    <label class="set">If GPS gives no speed, assume, m/s (0 = off)<input type="number" id="sFb" step="0.1"></label>
+    <label class="chk"><input type="checkbox" id="sComp"> Use the compass for walking direction (hold the phone pointing where you walk)</label>
+    <p class="note">Settings are saved on this device.</p>
+  </details>
+</section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+{
+'use strict';
+const $=id=>document.getElementById(id);
+const Q=new URLSearchParams(location.search),DEBUG=Q.has('debug');
+const toast=(m,ms=2600)=>{const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',ms)};
+
+// ---------- settings ----------
+const DEF={temp:5,min:0.35,acc:20,sig:0.15,R:80,fb:0,comp:false};
+let SET={...DEF};try{Object.assign(SET,JSON.parse(localStorage.getItem('humSet')||'{}'))}catch(e){}
+const bindSet=(id,key,num=true)=>{const el=$(id);if(el.type==='checkbox'){el.checked=!!SET[key];el.onchange=()=>{SET[key]=el.checked;saveSet()}}else{el.value=SET[key];el.onchange=()=>{const v=parseFloat(el.value);if(!isNaN(v)){SET[key]=v;saveSet();if(key==='R')resetGrids()}}}};
+const saveSet=()=>{try{localStorage.setItem('humSet',JSON.stringify(SET))}catch(e){}};
+[['sTemp','temp'],['sMin','min'],['sAcc','acc'],['sSig','sig'],['sR','R'],['sFb','fb'],['sComp','comp']].forEach(a=>bindSet(...a));
+const cSound=()=>331.3+0.606*SET.temp;
+
+// ---------- state ----------
+const RING=1<<16,NF=1<<15;
+const S={running:false,ac:null,stream:null,fs:48000,nSamp:0,ring:new Float32Array(RING),wp:0,lastCoarse:0,
+  spec:null,floor:null,cands:[],trackers:[],sel:0,fixes:[],origin:null,pos:null,watch:null,compass:null,log:[],obs:[],
+  calib:null,stillSince:null,wake:null,view:{auto:true,cx:0,cy:0,scale:4}};
+const clock=()=>S.ac?S.nSamp/S.fs:performance.now()/1000;
+
+// ---------- FFT ----------
+function makeFFT(N){const L=Math.log2(N),rev=new Uint32Array(N);for(let i=0;i<N;i++){let r=0,x=i;for(let b=0;b<L;b++){r=(r<<1)|(x&1);x>>=1}rev[i]=r}
+  const co=new Float64Array(N/2),si=new Float64Array(N/2);for(let i=0;i<N/2;i++){co[i]=Math.cos(2*Math.PI*i/N);si[i]=Math.sin(2*Math.PI*i/N)}
+  return (re,im)=>{for(let i=0;i<N;i++){const j=rev[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+    for(let size=2;size<=N;size<<=1){const h=size>>1,st=N/size;for(let i=0;i<N;i+=size)for(let j=0,k=0;j<h;j++,k+=st){const l=i+j+h,tr=re[l]*co[k]+im[l]*si[k],ti=im[l]*co[k]-re[l]*si[k];re[l]=re[i+j]-tr;im[l]=im[i+j]-ti;re[i+j]+=tr;im[i+j]+=ti}}}}
+const fft=makeFFT(NF),FR=new Float64Array(NF),FI=new Float64Array(NF),HANN=new Float64Array(NF);let HSUM=0;
+for(let i=0;i<NF;i++){HANN[i]=0.5-0.5*Math.cos(2*Math.PI*i/(NF-1));HSUM+=HANN[i]}
+
+// ---------- fine tone tracker: complex demodulation to 25 Hz, then a windowed zoom FFT (same method as the offline analysis) ----------
+function lpCoef(fc,fs,q){const w=2*Math.PI*fc/fs,c=Math.cos(w),a=Math.sin(w)/(2*q),a0=1+a;return[(1-c)/2/a0,(1-c)/a0,(1-c)/2/a0,-2*c/a0,(1-a)/a0]}
+const ZN=2048,zfft=makeFFT(ZN),ZR=new Float64Array(ZN),ZI=new Float64Array(ZN),BHW={};
+const bh=n=>BHW[n]||(BHW[n]=Float64Array.from({length:n},(_,i)=>{const x=2*Math.PI*i/(n-1);return 0.35875-0.48829*Math.cos(x)+0.14128*Math.cos(2*x)-0.01168*Math.cos(3*x)}));
+const LPQ=[0.5176,0.7071,1.9319],LPF=3,TDELAY=0.2;   // 6th-order Butterworth at 3 Hz; ~0.2 s group delay
+class Tracker{
+  constructor(f,ref){this.f=f;this.ref=ref??null;this.cr=1;this.ci=0;this.setStep();this.st=new Float64Array(12);this.cnt=0;
+    this.dec=Math.max(1,Math.round(S.fs/25));this.fb=S.fs/this.dec;this.zr=new Float64Array(400);this.zi=new Float64Array(400);this.zn=0;
+    this.cf=LPQ.map(q=>lpCoef(LPF,S.fs,q));this.est=null;this.hist=[];this.id=Tracker.k=(Tracker.k||0)+1;resetGrid(this)}
+  setStep(){const w=2*Math.PI*this.f/S.fs;this.wr=Math.cos(w);this.wi=-Math.sin(w)}
+  push(x){const cf=this.cf,s=this.st;let cr=this.cr,ci=this.ci;const wr=this.wr,wi=this.wi;
+    for(let n=0;n<x.length;n++){const v=x[n];let a=v*cr,b=v*ci;
+      for(let q=0;q<3;q++){const c=cf[q],o=q*4;let y=c[0]*a+s[o];s[o]=c[1]*a-c[3]*y+s[o+1];s[o+1]=c[2]*a-c[4]*y;a=y;
+        y=c[0]*b+s[o+2];s[o+2]=c[1]*b-c[3]*y+s[o+3];s[o+3]=c[2]*b-c[4]*y;b=y}
+      const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t;
+      if(++this.cnt>=this.dec){this.cnt=0;const k=this.zn%400;this.zr[k]=a;this.zi[k]=b;this.zn++}}
+    const m=1/Math.hypot(cr,ci);this.cr=cr*m;this.ci=ci*m}
+  estimate(W=2){const n=Math.round(W*this.fb);if(this.zn<n+Math.round(0.6*this.fb))return null;const w=bh(n);let ws=0;
+    ZR.fill(0);ZI.fill(0);for(let i=0;i<n;i++){const k=(this.zn-n+i)%400;ZR[i]=this.zr[k]*w[i];ZI[i]=this.zi[k]*w[i];ws+=w[i]}zfft(ZR,ZI);
+    const lim=Math.round(2.4/(this.fb/ZN));let bi=0,bv=-1;const mag=j=>Math.hypot(ZR[(j+ZN)%ZN],ZI[(j+ZN)%ZN]);
+    for(let j=-lim;j<=lim;j++){const v=mag(j);if(v>bv){bv=v;bi=j}}
+    const a=Math.log(mag(bi-1)+1e-30),b=Math.log(bv+1e-30),c=Math.log(mag(bi+1)+1e-30),p=0.5*(a-c)/(a-2*b+c);
+    const df=(bi+p)*this.fb/ZN;return{f:this.f+df,df,level:20*Math.log10(2*bv/ws+1e-12)}}
+  retune(f){this.f=f;this.setStep();this.zn=0}
+}
+
+// ---------- audio ----------
+async function startAudio(){
+  S.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  const AC=window.AudioContext||window.webkitAudioContext;S.ac=new AC();await S.ac.resume();S.fs=S.ac.sampleRate;S.nSamp=0;
+  const src=S.ac.createMediaStreamSource(S.stream),mute=S.ac.createGain();mute.gain.value=0;mute.connect(S.ac.destination);
+  const code=`class P extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const c=i[0]&&i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===2048){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(2048);this.n=0}}}return true}}registerProcessor('cap',P)`;
+  try{await S.ac.audioWorklet.addModule(URL.createObjectURL(new Blob([code],{type:'application/javascript'})));
+    const node=new AudioWorkletNode(S.ac,'cap');node.port.onmessage=e=>onAudio(e.data);src.connect(node);node.connect(mute);S.node=node}
+  catch(e){const sp=S.ac.createScriptProcessor(4096,1,1);sp.onaudioprocess=e=>onAudio(new Float32Array(e.inputBuffer.getChannelData(0)));src.connect(sp);sp.connect(mute);S.node=sp}
+  S.trackers.forEach(t=>t.dec!==Math.round(S.fs/25)&&rebuild(t));renderTones();
+}
+function rebuild(t){const n=new Tracker(t.f,t.ref);Object.assign(t,n)}
+function onAudio(x){if(!S.running)return;
+  for(let i=0;i<x.length;i++){S.ring[S.wp]=x[i];S.wp=(S.wp+1)&(RING-1)}
+  for(const t of S.trackers)t.push(x);
+  S.nSamp+=x.length;
+  if(S.nSamp-S.lastCoarse>=S.fs/2){S.lastCoarse=S.nSamp;tick()}}
+
+// ---------- coarse spectrum + peak finding ----------
+function coarse(){if(S.nSamp<NF)return;let j=(S.wp-NF+RING)&(RING-1);
+  for(let i=0;i<NF;i++){FR[i]=S.ring[j]*HANN[i];FI[i]=0;j=(j+1)&(RING-1)}fft(FR,FI);
+  const df=S.fs/NF,k0=Math.floor(30/df),k1=Math.min(NF/2-3,Math.ceil(1250/df)),db=S.spec||(S.spec=new Float32Array(NF/2)),fl=S.floor||(S.floor=new Float32Array(NF/2));
+  for(let k=k0-12;k<=k1+12;k++)db[k]=20*Math.log10(Math.hypot(FR[k],FI[k])*2/HSUM+1e-12);
+  const m=Math.round(10/df),buf=[];
+  for(let k=k0;k<=k1;k++){buf.length=0;for(let d=2;d<=m;d++){buf.push(db[k-d],db[k+d])}buf.sort((a,b)=>a-b);fl[k]=buf[buf.length>>1]}
+  const now=clock(),found=[];
+  for(let k=k0+2;k<k1-2;k++){const v=db[k];if(v<db[k-1]||v<db[k+1]||v<db[k-2]||v<db[k+2])continue;const ex=v-fl[k];if(ex<10)continue;
+    const a=db[k-1],c=db[k+1],p=0.5*(a-c)/(a-2*v+c);found.push({f:(k+p)*df,ex,db:v})}
+  for(const p of found){const c=S.cands.find(c=>Math.abs(c.f-p.f)<1.2);if(c){c.f=0.7*c.f+0.3*p.f;c.ex=p.ex;c.db=p.db;c.hits++;c.last=now}else S.cands.push({...p,hits:1,last:now})}
+  S.cands=S.cands.filter(c=>now-c.last<3).sort((a,b)=>b.ex-a.ex).slice(0,40);
+  S.df=df}
+const snrAt=f=>{if(!S.spec||!S.df)return 0;const k=Math.round(f/S.df);let b=-1e9;for(let d=-1;d<=1;d++)b=Math.max(b,S.spec[k+d]-S.floor[k+d]);return b};
+
+// ---------- motion ----------
+function lonlatToXY(lat,lon){const o=S.origin;return[(lon-o.lon)*111320*Math.cos(o.lat*Math.PI/180),(lat-o.lat)*110540]}
+function onFix(p){const c=p.coords;if(!S.origin)S.origin={lat:c.latitude,lon:c.longitude};const [x,y]=lonlatToXY(c.latitude,c.longitude);
+  const f={t:clock(),x,y,acc:c.accuracy,speed:(c.speed!=null&&!isNaN(c.speed))?c.speed:null,heading:(c.heading!=null&&!isNaN(c.heading))?c.heading:null,lat:c.latitude,lon:c.longitude};
+  S.fixes.push(f);if(S.fixes.length>4000)S.fixes.shift();S.pos=f}
+function motionAt(t){const F=S.fixes.filter(f=>Math.abs(f.t-t)<=1.6);if(F.length<1)return null;
+  const acc=F.reduce((a,f)=>a+f.acc,0)/F.length;let x,y,vx,vy;
+  const withV=F.filter(f=>f.speed!=null&&f.heading!=null);
+  if(F.length>=3&&F[F.length-1].t-F[0].t>=1.2){const n=F.length,mt=F.reduce((a,f)=>a+f.t,0)/n,mx=F.reduce((a,f)=>a+f.x,0)/n,my=F.reduce((a,f)=>a+f.y,0)/n;
+    let stt=0,sx=0,sy=0;for(const f of F){const d=f.t-mt;stt+=d*d;sx+=d*(f.x-mx);sy+=d*(f.y-my)}vx=sx/stt;vy=sy/stt;x=mx+vx*(t-mt);y=my+vy*(t-mt)}
+  else{const f=F[F.length-1];x=f.x;y=f.y;vx=vy=0}
+  if(withV.length>=Math.max(1,F.length/2)){const sp=withV.reduce((a,f)=>a+f.speed,0)/withV.length;let hx=0,hy=0;withV.forEach(f=>{hx+=Math.sin(f.heading*Math.PI/180);hy+=Math.cos(f.heading*Math.PI/180)});const h=Math.hypot(hx,hy)||1;vx=sp*hx/h;vy=sp*hy/h}
+  let v=Math.hypot(vx,vy),hx=v?vx/v:0,hy=v?vy/v:0;
+  if(SET.comp&&S.compass!=null){hx=Math.sin(S.compass*Math.PI/180);hy=Math.cos(S.compass*Math.PI/180)}
+  if(v<0.05&&SET.fb>0&&S.compass!=null){v=SET.fb;hx=Math.sin(S.compass*Math.PI/180);hy=Math.cos(S.compass*Math.PI/180)}
+  return{x,y,vx,vy,v,hx,hy,acc}}
+function onOrient(e){let h=null;if(e.webkitCompassHeading!=null)h=e.webkitCompassHeading;else if(e.absolute&&e.alpha!=null)h=(360-e.alpha)%360;if(h!=null)S.compass=h}
+
+// ---------- Doppler grids ----------
+function resetGrid(t){const N=2*Math.round(SET.R)+1;t.N=N;t.grid=new Float64Array(N*N);t.n=0;t.obs=[]}
+function resetGrids(){S.trackers.forEach(resetGrid);S.obs=[]}
+function addObs(t,o){const N=t.N,R=(N-1)/2,g=t.grid,sig=SET.sig;
+  for(let j=0;j<N;j++){const cy=j-R,dy=cy-o.y;for(let i=0;i<N;i++){const dx=i-R-o.x,r=Math.hypot(dx,dy)+0.3,pred=o.v*(o.hx*dx+o.hy*dy)/r,e=(pred-o.vr)/sig;g[j*N+i]+=e*e}}
+  t.n++;t.obs.push(o);S.obs.push(o)}
+function bestOf(t){if(!t.n)return null;const N=t.N,R=(N-1)/2,g=t.grid;let mi=0,mv=Infinity;for(let k=0;k<g.length;k++)if(g[k]<mv){mv=g[k];mi=k}
+  const K=Math.max(1,mv/t.n),x=mi%N-R,y=Math.floor(mi/N)-R;
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(let k=0;k<g.length;k++)if(g[k]-mv<2.3*K){const xx=k%N-R,yy=Math.floor(k/N)-R;x0=Math.min(x0,xx);x1=Math.max(x1,xx);y0=Math.min(y0,yy);y1=Math.max(y1,yy)}
+  const ang=t.obs.map(o=>Math.atan2(o.hx,o.hy)).sort((a,b)=>a-b);let gap=0;for(let i=0;i<ang.length;i++){const d=(i?ang[i]-ang[i-1]:ang[0]+2*Math.PI-ang[ang.length-1]);gap=Math.max(gap,d)}
+  const spread=ang.length?(2*Math.PI-gap)*180/Math.PI:0,edge=Math.abs(x)>=R-1||Math.abs(y)>=R-1;
+  return{x,y,K,mv,n:t.n,spreadDeg:spread,unc:Math.max(x1-x0,y1-y0)/2,ok:t.n>=16&&spread>=40&&!edge,edge}}
+
+// ---------- main tick (every 0.5 s of audio) ----------
+function tick(){coarse();const now=clock(),tc=now-1.0-TDELAY,mo=motionAt(tc),c=cSound();
+  const still=S.pos&&S.pos.speed!=null?S.pos.speed<0.15:(mo&&mo.v<0.15);
+  if(still){S.stillSince??=now}else S.stillSince=null;
+  const row={t:+now.toFixed(2),wall:new Date().toISOString(),lat:S.pos?.lat??'',lon:S.pos?.lon??'',x:mo?+mo.x.toFixed(2):'',y:mo?+mo.y.toFixed(2):'',acc:mo?+mo.acc.toFixed(1):'',speed:mo?+mo.v.toFixed(2):'',heading:mo&&mo.v>0.05?+((Math.atan2(mo.hx,mo.hy)*180/Math.PI+360)%360).toFixed(0):'',compass:S.compass!=null?+S.compass.toFixed(0):'',tones:[]};
+  for(const t of S.trackers){const e=t.estimate(2);t.est=e;if(!e){t.shift=t.vr=null;row.tones.push(null);continue}
+    if(t.ref==null&&Math.abs(e.df)>1.9){const cand=S.cands.find(c=>Math.abs(c.f-e.f)<1.5);t.retune(cand?cand.f:e.f);t.shift=t.vr=null;row.tones.push(null);continue}
+    if(t.ref!=null&&Math.abs(e.f-t.ref)>Math.max(1.9,0.008*t.ref)){t.est=null;t.shift=t.vr=null;row.tones.push(null);continue}
+    t.snr=snrAt(e.f);t.hist.push({t:tc,f:e.f});if(t.hist.length>120)t.hist.shift();
+    if(t.ref==null&&S.stillSince!=null&&now-S.stillSince>=4&&t.hist.length>=6&&t.snr>=10){t.ref=median(t.hist.slice(-6).map(h=>h.f));t.retune(t.ref);toast(`Calibrated ${t.ref.toFixed(2)} Hz while you stood still`)}
+    const sh=t.ref?100*(e.f-t.ref)/t.ref:null,vr=sh!=null?c*sh/100:null;t.shift=sh;t.vr=vr;
+    row.tones.push({f:+e.f.toFixed(3),ref:t.ref?+t.ref.toFixed(3):'',shift:sh!=null?+sh.toFixed(4):'',vr:vr!=null?+vr.toFixed(3):'',level:+e.level.toFixed(1),snr:+t.snr.toFixed(1)});
+    if(sh!=null&&mo&&mo.v>=SET.min&&mo.acc<=SET.acc&&t.snr>=10)addObs(t,{t:+tc.toFixed(2),x:mo.x,y:mo.y,hx:mo.hx,hy:mo.hy,v:mo.v,tone:S.trackers.indexOf(t),shiftPct:sh,vr})}
+  if(S.calib){S.calib.rows.push(S.trackers.map(t=>t.est?.f));if(now-S.calib.t0>=5){S.trackers.forEach((t,i)=>{const v=S.calib.rows.map(r=>r[i]).filter(x=>x!=null);if(v.length>=6){t.ref=median(v);t.retune(t.ref)}});S.calib=null;$('cal').disabled=false;toast('Calibrated. Now walk steadily.')}}
+  S.log.push(row);if(S.log.length>20000)S.log.shift();
+  draw();drawSpec();ui()}
+const median=a=>{const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
+
+// ---------- colours ----------
+const hex=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+const CA=hex('#338ced'),CM=hex('#8a959a'),CT=hex('#eb6263');
+const shiftRGB=s=>{const t=Math.max(-1,Math.min(1,(s||0)/0.3)),o=t>=0?CT:CA,a=Math.abs(t);return CM.map((m,i)=>Math.round(m+(o[i]-m)*a))};
+const rgb=(c,a=1)=>`rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+// ---------- map ----------
+const map=$('map'),mx=map.getContext('2d');let off=document.createElement('canvas');
+function fitView(){const pts=S.fixes.map(f=>[f.x,f.y]),t=S.trackers[S.sel],b=t&&bestOf(t);if(b&&b.n)pts.push([b.x,b.y]);if(!pts.length)pts.push([0,0]);
+  let x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0])),y0=Math.min(...pts.map(p=>p[1])),y1=Math.max(...pts.map(p=>p[1]));
+  const span=Math.max(50,x1-x0+24,y1-y0+24),w=map.clientWidth,h=map.clientHeight;S.view.cx=(x0+x1)/2;S.view.cy=(y0+y1)/2;S.view.scale=Math.min(w,h)/span}
+function draw(){const dpr=Math.min(devicePixelRatio||1,2),w=map.clientWidth,h=map.clientHeight;if(!w||!h)return;
+  if(map.width!==Math.round(w*dpr)){map.width=Math.round(w*dpr);map.height=Math.round(h*dpr)}
+  mx.setTransform(dpr,0,0,dpr,0,0);mx.clearRect(0,0,w,h);if(S.view.auto)fitView();
+  const V=S.view,X=x=>w/2+(x-V.cx)*V.scale,Y=y=>h/2-(y-V.cy)*V.scale;
+  // 10 m grid
+  mx.strokeStyle='rgba(163,183,193,.08)';mx.lineWidth=1;const step=V.scale>6?5:10;
+  for(let gx=Math.floor((V.cx-w/2/V.scale)/step)*step;gx<V.cx+w/2/V.scale;gx+=step){mx.beginPath();mx.moveTo(X(gx),0);mx.lineTo(X(gx),h);mx.stroke()}
+  for(let gy=Math.floor((V.cy-h/2/V.scale)/step)*step;gy<V.cy+h/2/V.scale;gy+=step){mx.beginPath();mx.moveTo(0,Y(gy));mx.lineTo(w,Y(gy));mx.stroke()}
+  const t=S.trackers[S.sel],b=t&&bestOf(t);
+  // agreement heatmap
+  if(t&&t.n>=4){const N=t.N,R=(N-1)/2;if(off.width!==N){off.width=N;off.height=N}const oc=off.getContext('2d'),img=oc.createImageData(N,N),g=t.grid;
+    for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=Math.exp(-(g[j*N+i]-b.mv)/(2*b.K)),k=((N-1-j)*N+i)*4;img.data[k]=214;img.data[k+1]=18;img.data[k+2]=126;img.data[k+3]=Math.round(Math.min(1,a*1.3)*190)}
+    oc.putImageData(img,0,0);mx.imageSmoothingEnabled=true;mx.drawImage(off,X(-R-0.5),Y(R+0.5),N*V.scale,N*V.scale)}
+  // rays
+  if(t){const obs=t.obs.slice(-260);mx.lineWidth=1;for(const o of obs){const th=Math.acos(Math.max(-1,Math.min(1,o.vr/o.v))),c=shiftRGB(o.shiftPct);mx.strokeStyle=rgb(c,0.22);
+    for(const s of[1,-1]){const a=s*th,dx=o.hx*Math.cos(a)-o.hy*Math.sin(a),dy=o.hx*Math.sin(a)+o.hy*Math.cos(a);mx.beginPath();mx.moveTo(X(o.x),Y(o.y));mx.lineTo(X(o.x+dx*45),Y(o.y+dy*45));mx.stroke()}}}
+  // track
+  mx.lineWidth=2;mx.strokeStyle='rgba(232,241,244,.35)';mx.beginPath();S.fixes.forEach((f,i)=>i?mx.lineTo(X(f.x),Y(f.y)):mx.moveTo(X(f.x),Y(f.y)));mx.stroke();
+  if(t)for(const o of t.obs){mx.fillStyle=rgb(shiftRGB(o.shiftPct));mx.beginPath();mx.arc(X(o.x),Y(o.y),3.5,0,7);mx.fill()}
+  // you
+  const p=S.pos;if(p){mx.strokeStyle='rgba(232,241,244,.35)';mx.beginPath();mx.arc(X(p.x),Y(p.y),Math.max(4,p.acc*V.scale),0,7);mx.stroke();
+    mx.fillStyle='#fff';mx.beginPath();mx.arc(X(p.x),Y(p.y),6,0,7);mx.fill();
+    const mo=motionAt(clock()-0.5);if(mo&&mo.v>0.2){mx.strokeStyle='#fff';mx.lineWidth=3;mx.beginPath();mx.moveTo(X(p.x),Y(p.y));mx.lineTo(X(p.x+mo.hx*6),Y(p.y+mo.hy*6));mx.stroke()}}
+  // best
+  if(b&&b.n>=4){const px=X(b.x),py=Y(b.y);mx.fillStyle=b.ok?'#d6127e':'rgba(214,18,126,.5)';mx.beginPath();mx.moveTo(px,py);mx.arc(px,py-16,8,Math.PI*0.8,Math.PI*2.2);mx.closePath();mx.fill();mx.fillStyle='#fff';mx.beginPath();mx.arc(px,py-16,3,0,7);mx.fill()}
+  // north + scale
+  mx.fillStyle='#a3b7c1';mx.font='13px system-ui';mx.textAlign='center';mx.fillText('N',w-82,24);mx.beginPath();mx.moveTo(w-82,30);mx.lineTo(w-87,44);mx.lineTo(w-77,44);mx.closePath();mx.fill();
+  const sm=V.scale*20>140?10:20;mx.fillRect(14,h-96,sm*V.scale,3);mx.textAlign='left';mx.fillText(sm+' m',14,h-102)}
+$('zin').onclick=()=>{S.view.auto=false;S.view.scale*=1.4;draw()};$('zout').onclick=()=>{S.view.auto=false;S.view.scale/=1.4;draw()};$('zfit').onclick=()=>{S.view.auto=true;draw()};
+new ResizeObserver(()=>{draw();drawSpec()}).observe($('mapWrap'));
+
+// ---------- spectrum ----------
+const spec=$('spec'),sx=spec.getContext('2d');const F0=40,F1=620;
+function drawSpec(){const dpr=Math.min(devicePixelRatio||1,2),w=spec.clientWidth,h=spec.clientHeight;if(!w)return;if(spec.width!==Math.round(w*dpr)){spec.width=Math.round(w*dpr);spec.height=Math.round(h*dpr)}
+  sx.setTransform(dpr,0,0,dpr,0,0);sx.clearRect(0,0,w,h);if(!S.spec){sx.fillStyle='#a3b7c1';sx.font='14px system-ui';sx.fillText('Spectrum appears after Start',12,h/2);return}
+  const df=S.df,k0=Math.floor(F0/df),k1=Math.ceil(F1/df);let lo=1e9,hi=-1e9;for(let k=k0;k<=k1;k++){lo=Math.min(lo,S.floor[k]||S.spec[k]);hi=Math.max(hi,S.spec[k])}lo-=4;hi+=4;
+  const X=f=>(f-F0)/(F1-F0)*w,Y=d=>h-18-(d-lo)/(hi-lo)*(h-30);
+  sx.strokeStyle='rgba(163,183,193,.12)';sx.fillStyle='#a3b7c1';sx.font='12px system-ui';sx.textAlign='center';for(let f=100;f<F1;f+=100){sx.beginPath();sx.moveTo(X(f),0);sx.lineTo(X(f),h-16);sx.stroke();sx.fillText(f,X(f),h-3)}
+  sx.strokeStyle='#e8f1f4';sx.lineWidth=1.2;sx.beginPath();for(let k=k0;k<=k1;k++){const x=X(k*df),y=Y(S.spec[k]);k===k0?sx.moveTo(x,y):sx.lineTo(x,y)}sx.stroke();
+  for(const t of S.trackers){sx.strokeStyle='#d6127e';sx.lineWidth=2;sx.beginPath();sx.moveTo(X(t.f),0);sx.lineTo(X(t.f),h-16);sx.stroke()}
+  const shown=S.cands.filter(c=>c.hits>=3&&c.f>F0&&c.f<F1).slice(0,8);sx.fillStyle='#fbb315';sx.textAlign='center';
+  let lastX=-99;for(const c of [...shown].sort((a,b)=>a.f-b.f)){sx.beginPath();sx.arc(X(c.f),Y(c.db)-6,3,0,7);sx.fill();if(X(c.f)-lastX>38){sx.fillText(c.f.toFixed(1),X(c.f),Math.max(12,Y(c.db)-12));lastX=X(c.f)}}
+  $('specNote').textContent=shown.length?`Steady peaks: ${shown.map(c=>c.f.toFixed(1)+' Hz').join(', ')}. Tap one to track it.`:'No steady peaks yet.'}
+spec.addEventListener('click',e=>{if(!S.df)return;const r=spec.getBoundingClientRect(),f=F0+(e.clientX-r.left)/r.width*(F1-F0);const c=S.cands.filter(c=>c.hits>=2).sort((a,b)=>Math.abs(a.f-f)-Math.abs(b.f-f))[0];addTone(c&&Math.abs(c.f-f)<6?c.f:f)});
+
+// ---------- tones UI ----------
+function addTone(f,ref=null){if(S.trackers.some(t=>Math.abs(t.f-f)<1)){toast('Already tracking that tone');return}if(S.trackers.length>=5){toast('Up to 5 tones');return}
+  S.trackers.push(new Tracker(f,ref));if(S.trackers.length===1)S.sel=0;renderTones();toast(ref?`Tracking ${f.toFixed(2)} Hz (reference set)`:`Tracking ${f.toFixed(2)} Hz. Stand still to calibrate.`)}
+const QUICK=[[58.37,'58.4 Hz bedroom'],[98.31,'98.3 Hz inside'],[148.41,'148.4 Hz outside'],[179.27,'179.3 Hz outside'],[239.96,'240 Hz hum']];
+$('quick').innerHTML='<span class="note" style="width:100%">Quick add, with tonight\'s pitch as the reference:</span>'+QUICK.map(([f,l])=>`<button data-f="${f}">${l}</button>`).join('');
+$('quick').onclick=e=>{const b=e.target.closest('button');if(b)addTone(+b.dataset.f,+b.dataset.f)};
+$('addBtn').onclick=()=>{const f=parseFloat($('addF').value);if(f>20&&f<2000)addTone(f);else toast('Enter a frequency between 20 and 2000 Hz')};
+function renderTones(){const el=$('tones');if(!S.trackers.length){el.innerHTML='<p class="note">No tones yet. Tap a peak in the spectrum, or add one below.</p>';return}
+  el.innerHTML=S.trackers.map((t,i)=>`<div class="tone${i===S.sel?' sel':''}" data-i="${i}"><div class="trow"><span class="big" id="tf${t.id}">${t.f.toFixed(2)} Hz</span><span class="note" id="tr${t.id}"></span></div>
+    <div class="grid4"><div><b id="ts${t.id}">–</b><span>pitch shift</span></div><div><b id="tv${t.id}">–</b><span>closing m/s</span></div><div><b id="tl${t.id}">–</b><span>level dBFS</span></div><div><b id="tn${t.id}">–</b><span>above noise</span></div></div>
+    <div class="state" id="te${t.id}"></div>
+    <div class="tact"><button data-a="sel">${i===S.sel?'Shown on map':'Show on map'}</button><button data-a="cal">Re-calibrate</button><button data-a="rm">Remove</button></div></div>`).join('')}
+$('tones').onclick=e=>{const b=e.target.closest('button'),c=e.target.closest('.tone');if(!b||!c)return;const i=+c.dataset.i,t=S.trackers[i];
+  if(b.dataset.a==='sel'){S.sel=i;S.view.auto=true}else if(b.dataset.a==='rm'){S.trackers.splice(i,1);S.sel=Math.min(S.sel,S.trackers.length-1);if(S.sel<0)S.sel=0}else if(b.dataset.a==='cal'){t.ref=null;startCal()}
+  renderTones();draw()};
+const compassWord=d=>['N','NE','E','SE','S','SW','W','NW'][Math.round(((d%360)+360)%360/45)%8];
+function ui(){const p=S.pos,mo=motionAt(clock()-0.5);
+  $('chips').innerHTML=[`<span class="chip ${S.running?'ok':''}">Mic <b>${S.running?(S.fs/1000).toFixed(1)+' kHz':'off'}</b></span>`,
+    `<span class="chip ${p?(p.acc<=SET.acc?'ok':'bad'):''}">GPS <b>${p?'±'+p.acc.toFixed(0)+' m':'waiting'}</b></span>`,
+    `<span class="chip">Speed <b>${mo?mo.v.toFixed(2)+' m/s':'–'}</b></span>`,
+    `<span class="chip">Heading <b>${mo&&mo.v>0.2?Math.round((Math.atan2(mo.hx,mo.hy)*180/Math.PI+360)%360)+'°':'–'}</b></span>`,
+    S.compass!=null?`<span class="chip">Compass <b>${Math.round(S.compass)}°</b></span>`:'',
+    S.wake?'<span class="chip ok">Screen <b>on</b></span>':''].join('');
+  for(const t of S.trackers){const e=t.est,id=t.id;if(!$('tf'+id))continue;
+    $('tf'+id).textContent=(e?e.f.toFixed(3):t.f.toFixed(2))+' Hz';$('tr'+id).textContent=t.ref?`ref ${t.ref.toFixed(3)} Hz`:'not calibrated';
+    const sh=$('ts'+id);sh.textContent=t.shift!=null?(t.shift>=0?'+':'')+t.shift.toFixed(3)+'%':'–';sh.style.color=t.shift!=null?rgb(shiftRGB(t.shift)):'';
+    $('tv'+id).textContent=t.vr!=null?(t.vr>=0?'+':'')+t.vr.toFixed(2):'–';$('tl'+id).textContent=e?e.level.toFixed(1):'–';$('tn'+id).textContent=e?(t.snr|0)+' dB':'–';
+    const b=bestOf(t),te=$('te'+id);
+    if(!t.ref)te.textContent='Stand still for 5 s to calibrate, or press Re-calibrate.';
+    else if(!b||b.n<16)te.textContent=`Walk steadily: ${b?b.n:0} of 16 readings needed.`;
+    else if(b.edge)te.textContent='Best spot is at the edge of the search area. Raise the radius in Settings or walk toward it.';
+    else if(b.spreadDeg<40)te.textContent=`${b.n} readings, but all in one direction. Walk a different way to tell left from right.`;
+    else if(p){const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy),br=(Math.atan2(dx,dy)*180/Math.PI+360)%360;te.innerHTML=`Source ≈ <b>${d.toFixed(0)} m ${compassWord(br)}</b> (${br.toFixed(0)}°), ±${b.unc.toFixed(0)} m, from ${b.n} readings`}}
+  const t=S.trackers[S.sel],b=t&&bestOf(t);
+  $('est').innerHTML=!S.running?'Press Start, stand still for 5 s, then walk steadily in straight lines.':!t?'Track a tone to start mapping.':!t.ref?`<b>${t.f.toFixed(1)} Hz</b>: stand still to calibrate.`:
+    b&&b.ok&&p?(()=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy),br=(Math.atan2(dx,dy)*180/Math.PI+360)%360;return`<b>${t.f.toFixed(1)} Hz</b> source ≈ <b>${d.toFixed(0)} m ${compassWord(br)}</b>, ±${b.unc.toFixed(0)} m · ${b.n} readings`})():
+    `<b>${t.f.toFixed(1)} Hz</b>: ${b?b.n:0} readings${b&&b.n>=16&&b.spreadDeg<40?'. Now walk a different direction.':'. Keep walking steadily.'}`;
+  $('sess').textContent=S.log.length?`${(S.log.length/2/60).toFixed(1)} min recorded, ${S.obs.length} Doppler readings.`:'Nothing recorded yet.';
+  if(DEBUG)window.__hum={started:S.running,audioTime:clock(),sampleRate:S.fs,
+    tones:S.trackers.map(t=>({f0ref:t.ref,f:t.est?.f??null,shiftPct:t.shift??null,levelDb:t.est?.level??null,snrDb:t.snr??null})),
+    obs:S.obs,best:Object.fromEntries(S.trackers.map((t,i)=>{const b=bestOf(t);return[i,b&&{x:b.x,y:b.y,n:b.n,spreadDeg:b.spreadDeg,unc:b.unc,ok:b.ok}]})),
+    pos:S.pos&&{x:S.pos.x,y:S.pos.y,acc:S.pos.acc,speed:mo?.v??null,heading:mo?(Math.atan2(mo.hx,mo.hy)*180/Math.PI+360)%360:null},cands:S.cands.filter(c=>c.hits>=3).map(c=>+c.f.toFixed(2))}}
+
+// ---------- start / stop / calibrate ----------
+function startCal(){if(!S.running){toast('Press Start first');return}S.calib={t0:clock(),rows:[]};$('cal').disabled=true;toast('Stand still for 5 s…',5200)}
+async function start(){if(S.running){stop();return}
+  if(!window.isSecureContext){toast('Open this page over https: phones block the mic and GPS otherwise.',6000);return}
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission().catch(()=>{})}catch(e){}
+  try{S.running=true;await startAudio()}catch(e){S.running=false;toast('Microphone blocked or unavailable: '+(e.message||e.name),6000);return}
+  if('geolocation' in navigator)S.watch=navigator.geolocation.watchPosition(onFix,e=>{if(e.code===1)toast('Location is blocked. Allow it for this site in your browser settings.',6000)},{enableHighAccuracy:true,maximumAge:0});
+  addEventListener('deviceorientationabsolute',onOrient);addEventListener('deviceorientation',onOrient);
+  try{S.wake=await navigator.wakeLock?.request('screen')}catch(e){}
+  $('start').textContent='Stop';ui()}
+function stop(){S.running=false;S.stream?.getTracks().forEach(t=>t.stop());S.ac?.close();S.ac=null;if(S.watch!=null)navigator.geolocation.clearWatch(S.watch);S.watch=null;try{S.wake?.release()}catch(e){}S.wake=null;$('start').textContent='Start';ui()}
+document.addEventListener('visibilitychange',async()=>{if(S.running&&document.visibilityState==='visible'){try{S.wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
+$('start').onclick=start;$('cal').onclick=startCal;
+$('reset').onclick=()=>{resetGrids();S.fixes=S.pos?[S.pos]:[];S.view.auto=true;draw();ui();toast('Map cleared')};
+
+// ---------- export ----------
+function csv(){const n=S.trackers.length,head=['t_s','time','lat','lon','x_m','y_m','gps_acc_m','speed_ms','heading_deg','compass_deg'];
+  S.trackers.forEach((t,i)=>head.push(`t${i}_f_hz`,`t${i}_ref_hz`,`t${i}_shift_pct`,`t${i}_closing_ms`,`t${i}_level_db`,`t${i}_snr_db`));
+  const lines=[head.join(',')];for(const r of S.log){const a=[r.t,r.wall,r.lat,r.lon,r.x,r.y,r.acc,r.speed,r.heading,r.compass];for(let i=0;i<n;i++){const z=r.tones[i];a.push(...(z?[z.f,z.ref,z.shift,z.vr,z.level,z.snr]:['','','','','','']))}lines.push(a.join(','))}return lines.join('\n')}
+$('csv').onclick=()=>{if(!S.log.length){toast('Nothing recorded yet');return}const b=new Blob([csv()],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(b);
+  a.download='hum-session-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.csv';document.body.appendChild(a);a.click();a.remove();toast('CSV saved')};
+$('json').onclick=async()=>{const j=JSON.stringify({settings:SET,origin:S.origin,tones:S.trackers.map(t=>({f:t.f,ref:t.ref})),fixes:S.fixes,obs:S.obs});
+  try{await navigator.clipboard.writeText(j);toast('Session copied as JSON')}catch(e){toast('Copy was blocked. Use Export CSV instead.')}};
+
+// ---------- boot ----------
+(Q.get('tones')||'').split(',').map(parseFloat).filter(f=>f>20&&f<2000).forEach(f=>S.trackers.push(new Tracker(f,f)));
+renderTones();ui();draw();drawSpec();
+}
+</script>
+</body>
+</html>
